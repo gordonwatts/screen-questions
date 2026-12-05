@@ -13,6 +13,8 @@ $stage = (New-Item -ItemType Directory (Join-Path $out ([guid]::NewGuid().ToStri
 try {
     dotnet publish "$root/src/App/ScreenQuestions.csproj" -c Release -r "win-$Architecture" --self-contained true -p:DebugSymbols=false -p:DebugType=None -o $stage
     if ($LASTEXITCODE) { throw 'WinUI publish failed' }
+    # Packaged WinUI resolves its default resource map from resources.pri.
+    Copy-Item -LiteralPath "$stage/ScreenQuestions.pri" -Destination "$stage/resources.pri"
     [xml]$manifest = Get-Content "$root/packaging/AppxManifest.xml" -Raw
     $manifest.Package.Identity.Version = $version
     $manifest.Package.Identity.ProcessorArchitecture = $Architecture

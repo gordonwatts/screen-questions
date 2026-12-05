@@ -30,6 +30,16 @@ jobs:
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') { ./scripts/Package.ps1 -Architecture $env:ARCH -Tag $env:GITHUB_REF_NAME }
           else { ./scripts/Package.ps1 -Architecture $env:ARCH }
+      - name: Check packaged startup resources
+        shell: pwsh
+        run: |
+          $package = Get-Item artifacts/*.msix
+          $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+          try {
+            foreach ($file in 'resources.pri', 'App.xbf') {
+              if ($zip.GetEntry($file).Length -le 0) { throw "Missing startup resource in MSIX: $file" }
+            }
+          } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.architecture }}
