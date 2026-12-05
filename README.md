@@ -12,10 +12,10 @@ Open Screen Questions before the meeting. Press **Ctrl+Alt+Q** or click **Captur
 
 ## Development
 
-On Windows x64 with the .NET 10 SDK and Windows SDK installed, run `dotnet run --project src/App/ScreenQuestions.csproj`. Run the behavioral checks with `dotnet run --project tests/Checks.csproj -c Release`. From the repository root, run `./scripts/Package.ps1` in PowerShell to produce a self-contained, unsigned MSIX in `artifacts/`.
+On Windows x64 with the .NET 10 SDK and Windows SDK installed, run `dotnet run --project src/App/ScreenQuestions.csproj`. Run the behavioral checks with `dotnet run --project tests/Checks.csproj -c Release`. From the repository root, run `./scripts/Package.ps1` in PowerShell to produce a self-contained, unsigned x64 MSIX (use `-Architecture arm64` for ARM64) in `artifacts/`.
 
 ## GitHub releases
 
-GitHub Actions builds, tests, and packages pull requests and pushes to main on a hosted Windows runner. A tag such as `v1.2.3` runs those checks and publishes a signed x64 MSIX with version `1.2.3.0`, its public certificate, and installation instructions. Use major 1–65535 and minor and patch 0–65535.
+GitHub Actions builds, tests, and packages pull requests and pushes to main on a hosted Windows runner. A tag such as `v1.2.3` runs those checks and publishes signed x64 and ARM64 MSIX packages with version `1.2.3.0`, their shared public certificate, and installation instructions. Use major 1–65535 and minor and patch 0–65535.
 
 Before tagging the first release, configure the GitHub **release** environment with `MSIX_PFX_BASE64` (the base64-encoded PFX) and `MSIX_PFX_PASSWORD`. Use a password-protected, self-signed SHA-256 code-signing certificate with subject `CN=Screen Questions`. Keep the private key with the release maintainer and reuse it across releases. Only the public certificate belongs in the release. See [test installation instructions](packaging/Install.md).

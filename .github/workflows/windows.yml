@@ -11,6 +11,10 @@ permissions:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x64, arm64]
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
@@ -19,14 +23,16 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Run behavioral tests
         run: dotnet run --project tests/Checks.csproj -c Release
-      - name: Build Release x64 and pack MSIX
+      - name: Build Release ${{ matrix.architecture }} and pack MSIX
         shell: pwsh
+        env:
+          ARCH: ${{ matrix.architecture }}
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { ./scripts/Package.ps1 -Tag $env:GITHUB_REF_NAME }
-          else { ./scripts/Package.ps1 }
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { ./scripts/Package.ps1 -Architecture $env:ARCH -Tag $env:GITHUB_REF_NAME }
+          else { ./scripts/Package.ps1 -Architecture $env:ARCH }
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-x64
+          name: windows-${{ matrix.architecture }}
           path: artifacts/*.msix
           if-no-files-found: error
 
@@ -39,7 +45,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: windows-x64
+          pattern: windows-*
+          merge-multiple: true
           path: artifacts
       - name: Sign and verify package
         shell: pwsh
