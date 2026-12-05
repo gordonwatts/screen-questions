@@ -9,11 +9,12 @@ public static class WindowSelection
         var title = w.Title.ToLowerInvariant();
         var cls = w.ClassName;
         if (title.Length == 0 || title.Contains("toolbar") || title.Contains("meeting controls") ||
-            title.Contains("chat") || title == "zoom workplace" || title == "zoom" ||
+            title.Contains("chat") || title is "zoom workplace" or "zoom" or "zoom home" or "home" or
+            "settings" or "zoom settings" or "participants" ||
             cls.Contains("toolbar", StringComparison.OrdinalIgnoreCase)) return 0;
-        if (cls.Equals("ZPContentViewWndClass") || title.Contains("screen sharing") ||
+        if (title.Contains("screen sharing") ||
             title.Contains("shared screen") || title.Contains("screen share")) return 2;
-        if (cls.Equals("ZPContentViewWndClassEx") || cls.Equals("ZPFloatFullScreenWndClass") ||
+        if (cls.Equals("ZPContentViewWndClass") || cls.Equals("ZPContentViewWndClassEx") || cls.Equals("ZPFloatFullScreenWndClass") ||
             cls.Equals("ZPPTMainFrmWndClassEx") || title.StartsWith("zoom meeting") ||
             title.StartsWith("zoom webinar") || title.StartsWith("zoom workplace meeting")) return 1;
         return 0;
@@ -24,7 +25,9 @@ public static class WindowSelection
         var ranked = windows.Select(w => (Window: w, Rank: Rank(w))).Where(p => p.Rank > 0).ToList();
         if (remembered != null && ranked.FirstOrDefault(p => p.Window.Handle == remembered.Handle &&
             p.Window.ProcessId == remembered.ProcessId).Window is {} selected) return [selected];
-        return ranked.Count == 0 ? [] : ranked.Where(p => p.Rank == ranked.Max(x => x.Rank))
+        if (ranked.Count == 0) return [];
+        var highest = ranked.Max(p => p.Rank);
+        return ranked.Where(p => p.Rank == highest)
             .Select(p => p.Window).ToList();
     }
 }

@@ -15,6 +15,8 @@ ZoomWindow[] noise = [meeting with { Title = "Zoom Workplace" }, meeting with { 
 Check(WindowSelection.Candidates(noise, null).Count == 0, "exclude non-meeting windows");
 Check(WindowSelection.Candidates([..noise, meeting], null).SequenceEqual([meeting]), "meeting fallback");
 Check(WindowSelection.Candidates([meeting, shared], null).SequenceEqual([shared]), "shared slides preferred");
+Check(WindowSelection.Candidates([meeting with { ClassName = "ZPContentViewWndClass" }, shared], null)
+    .SequenceEqual([shared]), "detached shared screen takes priority over a meeting content window");
 Check(WindowSelection.Candidates([meeting, shared, second], null).Count == 2, "ambiguous shares");
 Check(WindowSelection.Candidates([meeting, shared, second], second).SequenceEqual([second]), "reuse selection");
 Check(WindowSelection.Candidates([meeting], second).SequenceEqual([meeting]), "closed selection");
