@@ -3,3 +3,19 @@
 This is a Windows app that takes screenshots, allows you to do quick notations, and generates a log.
 
 "Screen Questions" is a working name; an official name will be chosen later.
+
+## Using the app
+
+Open Screen Questions before the meeting. Press **Ctrl+Alt+Q** or click **Capture**. If Zoom has a separate shared-content window, the app prefers it. Type your note, then press **Ctrl+Enter** or click **OK**. Enter starts a new line. Escape cancels. You can save a screenshot with an empty note.
+
+**Export Markdown** writes a single file containing the full-resolution images. Use a Markdown reader that permits image data URIs. Closing the log hides it in the notification area. **Quit** discards the current session.
+
+## Development
+
+On Windows x64 with the .NET 10 SDK and Windows SDK installed, run `dotnet run --project src/App/ScreenQuestions.csproj`. Run the behavioral checks with `dotnet run --project tests/Checks.csproj -c Release`. From the repository root, run `./scripts/Package.ps1` in PowerShell to produce a self-contained, unsigned x64 MSIX (use `-Architecture arm64` for ARM64) in `artifacts/`.
+
+## GitHub releases
+
+GitHub Actions builds, tests, and packages pull requests and pushes to main on a hosted Windows runner. A tag such as `v1.2.3` runs those checks and publishes signed x64 and ARM64 MSIX packages with version `1.2.3.0`, their shared public certificate, and installation instructions. Use major 1–65535 and minor and patch 0–65535.
+
+Before tagging the first release, configure the GitHub **release** environment with `MSIX_PFX_BASE64` (the base64-encoded PFX) and `MSIX_PFX_PASSWORD`. Use a password-protected, self-signed SHA-256 code-signing certificate with subject `CN=Screen Questions`. Keep the private key with the release maintainer and reuse it across releases. Only the public certificate belongs in the release. See [test installation instructions](packaging/Install.md).
