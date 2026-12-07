@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using ScreenQuestions.Core;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
@@ -94,6 +95,9 @@ internal sealed class MainWindow : Window
                 row.Children.Add(new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
                     HorizontalAlignment = HorizontalAlignment.Left });
                 row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                var copy = new Button { Content = "Copy image" };
+                copy.Click += async (_, _) => await CopyImageAsync(entry.Image.Png);
+                row.Children.Add(copy);
                 empty.Visibility = Visibility.Collapsed;
                 entries.Items.Add(row);
                 export.IsEnabled = true;
@@ -132,6 +136,38 @@ internal sealed class MainWindow : Window
             if (file != null) await Markdown.ExportAsync(file.Path, log.Entries.ToArray());
         }
         catch (Exception ex) { Warn($"Export failed. {ex.Message} Choose a writable location and retry."); }
+    }
+
+    async Task CopyImageAsync(byte[] png)
+    {
+        try
+        {
+            using var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream))
+            {
+                writer.WriteBytes(png);
+                await writer.StoreAsync();
+                writer.DetachStream();
+            }
+            stream.Seek(0);
+
+            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
+            if (!Clipboard.SetContentWithOptions(package, null))
+            {
+                Warn("Could not copy the image. Try again when the clipboard is available.");
+                return;
+            }
+
+            Clipboard.Flush();
+            status.Severity = InfoBarSeverity.Success;
+            status.Message = "Image copied to the clipboard.";
+            status.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            Warn($"Could not copy the image. {ex.Message} Try again.");
+        }
     }
 
     void Warn(string message)
