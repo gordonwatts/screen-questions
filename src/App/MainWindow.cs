@@ -149,7 +149,15 @@ internal sealed class MainWindow : Window
                 ToolTipService.SetToolTip(thumbnail, "Open full-size screenshot");
                 thumbnail.Click += async (_, _) => await OpenScreenshotAsync(entry.Image, thumbnail);
                 row.Children.Add(thumbnail);
-                row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                var note = new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+                row.Children.Add(note);
+                var edit = new Button { Content = "Edit note" };
+                edit.Click += (_, _) => EditEntry(thumb, entry, updated =>
+                {
+                    entry = updated;
+                    note.Text = updated.Note;
+                });
+                row.Children.Add(edit);
                 var copy = new Button { Content = "Copy image" };
                 copy.Click += async (_, _) => await CopyImageAsync(entry.Image.Png);
                 row.Children.Add(copy);
@@ -169,6 +177,23 @@ internal sealed class MainWindow : Window
             Warn($"Capture failed. {ex.Message} Check the meeting window and retry.");
         }
         finally { capturing = false; }
+    }
+
+    void EditEntry(BitmapImage preview, Entry entry, Action<Entry> apply)
+    {
+        if (draft != null) { Desktop.Reveal(draft); return; }
+        if (capturing || quitting) return;
+
+        var editor = new NoteWindow(preview, entry.Note);
+        draft = editor;
+        editor.Closed += (_, _) =>
+        {
+            if (draft != editor) return;
+            draft = null;
+            if (!quitting && log.UpdateNote(entry, editor.Result) is {} updated)
+                apply(updated);
+        };
+        Desktop.Reveal(editor);
     }
 
     async Task OpenScreenshotAsync(Snapshot snapshot, Button trigger)

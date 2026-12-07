@@ -11,10 +11,10 @@ namespace ScreenQuestions;
 internal sealed class NoteWindow : Window
 {
     public string? Result { get; private set; }
-    public NoteWindow(BitmapImage preview)
+    public NoteWindow(BitmapImage preview, string? existingNote = null)
     {
-        Title = "Add a question";
-        var note = new TextBox { Header = "Note", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+        Title = existingNote is null ? "Add a question" : "Edit question";
+        var note = new TextBox { Header = "Note", Text = existingNote ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Stretch };
         var grid = new Grid { Padding = new Thickness(16), RowSpacing = 8 };
         grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(100) });
