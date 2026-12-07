@@ -50,3 +50,9 @@ coverage.xml
 # OS
 Thumbs.db
 Desktop.ini
+bin/
+obj/
+artifacts/
+*.pfx
+.vs/
+!src/App/app.manifest
