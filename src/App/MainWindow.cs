@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using ScreenQuestions.Core;
@@ -18,8 +19,10 @@ internal sealed class MainWindow : Window
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 24, 8, 0) };
     readonly Forms.NotifyIcon tray;
     readonly HotKey hotKey;
-    bool capturing, quitting;
+    bool capturing, quitting, openingScreenshot;
     NoteWindow? draft;
+    ScreenshotWindow? screenshotWindow;
+    Button? screenshotTrigger;
     ZoomWindow? remembered;
 
     public MainWindow()
@@ -50,7 +53,7 @@ internal sealed class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show log", null, (_, _) => Reveal());
         menu.Items.Add("Capture", null, (_, _) => Capture());
-        menu.Items.Add("Quit", null, (_, _) => { quitting = true; draft?.Close(); Close(); });
+        menu.Items.Add("Quit", null, (_, _) => { quitting = true; draft?.Close(); screenshotWindow?.Close(); Close(); });
         tray = new Forms.NotifyIcon { Text = Title, Icon = System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => Reveal();
@@ -82,7 +85,7 @@ internal sealed class MainWindow : Window
             }
             if (target.Minimized) throw new InvalidOperationException("Restore the Zoom window and try again.");
             var snapshot = await WindowCapture.TakeAsync(target.Handle);
-            var thumb = await ThumbnailAsync(snapshot.Png);
+            var thumb = await LoadImageAsync(snapshot.Png, 480);
             draft = new NoteWindow(thumb);
             var editor = draft;
             draft.Closed += (_, _) =>
@@ -91,8 +94,17 @@ internal sealed class MainWindow : Window
                 if (log.Finish(snapshot, editor.Result) is not {} entry) return;
                 var row = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 12) };
                 row.Children.Add(new TextBlock { Text = entry.Image.Time.ToString("g") });
-                row.Children.Add(new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
-                    HorizontalAlignment = HorizontalAlignment.Left });
+                var thumbnail = new Button
+                {
+                    Content = new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
+                        HorizontalAlignment = HorizontalAlignment.Left },
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Padding = new Thickness(0)
+                };
+                AutomationProperties.SetName(thumbnail, $"Open screenshot captured {entry.Image.Time:g}");
+                ToolTipService.SetToolTip(thumbnail, "Open full-size screenshot");
+                thumbnail.Click += async (_, _) => await OpenScreenshotAsync(entry.Image, thumbnail);
+                row.Children.Add(thumbnail);
                 row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
                 empty.Visibility = Visibility.Collapsed;
                 entries.Items.Add(row);
@@ -106,7 +118,37 @@ internal sealed class MainWindow : Window
         finally { capturing = false; }
     }
 
-    static async Task<BitmapImage> ThumbnailAsync(byte[] png)
+    async Task OpenScreenshotAsync(Snapshot snapshot, Button trigger)
+    {
+        if (openingScreenshot) return;
+        openingScreenshot = true;
+        try
+        {
+            var image = await LoadImageAsync(snapshot.Png, 0);
+            if (quitting) return;
+            if (screenshotWindow is null)
+            {
+                screenshotWindow = new ScreenshotWindow(this);
+                screenshotWindow.Closed += (_, _) =>
+                {
+                    screenshotWindow = null;
+                    var previousTrigger = screenshotTrigger;
+                    screenshotTrigger = null;
+                    if (quitting) return;
+                    Reveal();
+                    previousTrigger?.Focus(FocusState.Programmatic);
+                };
+            }
+
+            screenshotTrigger = trigger;
+            screenshotWindow.SetImage(image, snapshot.Time);
+            Desktop.Reveal(screenshotWindow);
+        }
+        catch (Exception ex) { Warn($"Could not open the screenshot. {ex.Message}"); }
+        finally { openingScreenshot = false; }
+    }
+
+    static async Task<BitmapImage> LoadImageAsync(byte[] png, int decodeWidth)
     {
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream))
@@ -116,7 +158,7 @@ internal sealed class MainWindow : Window
             writer.DetachStream();
         }
         stream.Seek(0);
-        var image = new BitmapImage { DecodePixelWidth = 480 };
+        var image = new BitmapImage { DecodePixelWidth = decodeWidth };
         await image.SetSourceAsync(stream);
         return image;
     }
