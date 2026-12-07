@@ -11,6 +11,7 @@ namespace ScreenQuestions;
 internal sealed class MainWindow : Window
 {
     MeetingLog log = new();
+    readonly LogIdleTimeout logIdle = new();
     readonly ListView entries = new();
     readonly InfoBar status = new() { IsClosable = true };
     readonly Button export = new() { Content = "Export Markdown", IsEnabled = false };
@@ -59,10 +60,33 @@ internal sealed class MainWindow : Window
         tray.DoubleClick += (_, _) => Reveal();
         hotKey = new HotKey(WinRT.Interop.WindowNative.GetWindowHandle(this), Capture);
         if (!hotKey.Registered) Warn("Ctrl+Alt+Q is already in use. Use Capture to take a screenshot.");
-        AppWindow.Closing += (_, e) => { if (!quitting) { e.Cancel = true; AppWindow.Hide(); } };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (quitting) return;
+            e.Cancel = true;
+            logIdle.MarkHidden(DateTimeOffset.UtcNow);
+            AppWindow.Hide();
+        };
         Closed += (_, _) => { hotKey.Dispose(); tray.Dispose(); menu.Dispose(); };
     }
-    public void Reveal() => Desktop.Reveal(this);
+
+    public void Reveal()
+    {
+        ResetExpiredLog();
+        ShowLog();
+    }
+
+    void ShowLog()
+    {
+        logIdle.MarkVisible();
+        Desktop.Reveal(this);
+    }
+
+    void ResetExpiredLog()
+    {
+        if (logIdle.TryExpire(DateTimeOffset.UtcNow, draft != null || capturing || confirmingClear))
+            ResetLog();
+    }
 
     async Task ConfirmClearAsync()
     {
@@ -103,6 +127,7 @@ internal sealed class MainWindow : Window
         if (confirmingClear) return;
         if (draft != null) { Desktop.Reveal(draft); return; }
         if (capturing) return;
+        ResetExpiredLog();
         capturing = true;
         var session = log;
         try
@@ -139,7 +164,7 @@ internal sealed class MainWindow : Window
                 entries.Items.Add(row);
                 export.IsEnabled = true;
                 clear.IsEnabled = true;
-                Reveal();
+                ShowLog();
                 entries.ScrollIntoView(row);
             };
             Desktop.Reveal(draft);

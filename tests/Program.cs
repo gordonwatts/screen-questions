@@ -21,6 +21,21 @@ Check(WindowSelection.Candidates([meeting, shared, second], null).Count == 2, "a
 Check(WindowSelection.Candidates([meeting, shared, second], second).SequenceEqual([second]), "reuse selection");
 Check(WindowSelection.Candidates([meeting], second).SequenceEqual([meeting]), "closed selection");
 
+var hidden = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+var expires = hidden.AddHours(8);
+var idle = new LogIdleTimeout();
+Check(!idle.TryExpire(expires, false), "visible log does not expire");
+idle.MarkHidden(hidden);
+idle.MarkHidden(hidden.AddHours(1));
+Check(!idle.TryExpire(expires.AddTicks(-1), false), "short hide preserves the log");
+Check(!idle.TryExpire(expires, true), "active work defers expiration");
+Check(idle.TryExpire(expires, false), "continuous hide expires at exactly eight hours");
+Check(!idle.TryExpire(expires, false), "fresh session while still hidden does not expire immediately");
+idle.MarkVisible();
+Check(!idle.TryExpire(expires.AddDays(1), false), "showing the log ends its hidden interval");
+idle.MarkHidden(expires.AddDays(1));
+Check(!idle.TryExpire(expires.AddDays(1).AddHours(1), false), "separate hides do not add together");
+
 var dir = Directory.CreateTempSubdirectory();
 try
 {

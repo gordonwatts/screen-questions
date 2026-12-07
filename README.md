@@ -8,7 +8,7 @@ This is a Windows app that takes screenshots, allows you to do quick notations, 
 
 Open Screen Questions before the meeting. Press **Ctrl+Alt+Q** or click **Capture**. If Zoom has a separate shared-content window, the app prefers it. Type your note, then press **Ctrl+Enter** or click **OK**. Enter starts a new line. Escape cancels. You can save a screenshot with an empty note.
 
-**Export Markdown** writes a single file containing the full-resolution images. Use a Markdown reader that permits image data URIs. Closing the log hides it in the notification area. **Quit** discards the current session.
+**Export Markdown** writes a single file containing the full-resolution images. Use a Markdown reader that permits image data URIs. Closing the log hides it in the notification area. After eight hours continuously hidden, reopening the log or taking a new capture starts a fresh session. An open note editor keeps its session active while you finish the note. **Quit** discards the current session.
 
 ## Development
 
