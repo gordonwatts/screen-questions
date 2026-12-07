@@ -10,15 +10,16 @@ namespace ScreenQuestions;
 
 internal sealed class MainWindow : Window
 {
-    readonly MeetingLog log = new();
+    MeetingLog log = new();
     readonly ListView entries = new();
     readonly InfoBar status = new() { IsClosable = true };
     readonly Button export = new() { Content = "Export Markdown", IsEnabled = false };
+    readonly Button clear = new() { Content = "Clear log", IsEnabled = false };
     readonly TextBlock empty = new() { Text = "Press Ctrl+Alt+Q during a Zoom meeting to capture your first question.",
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 24, 8, 0) };
     readonly Forms.NotifyIcon tray;
     readonly HotKey hotKey;
-    bool capturing, quitting;
+    bool capturing, confirmingClear, quitting;
     NoteWindow? draft;
     ZoomWindow? remembered;
 
@@ -35,8 +36,10 @@ internal sealed class MainWindow : Window
         ToolTipService.SetToolTip(capture, "Capture Zoom (Ctrl+Alt+Q)");
         capture.Click += (_, _) => Capture();
         export.Click += async (_, _) => await ExportAsync();
+        clear.Click += async (_, _) => await ConfirmClearAsync();
         buttons.Children.Add(capture);
         buttons.Children.Add(export);
+        buttons.Children.Add(clear);
         grid.Children.Add(buttons);
         Grid.SetRow(status, 1);
         grid.Children.Add(status);
@@ -61,11 +64,47 @@ internal sealed class MainWindow : Window
     }
     public void Reveal() => Desktop.Reveal(this);
 
+    async Task ConfirmClearAsync()
+    {
+        if (confirmingClear || log.Entries.Count == 0) return;
+        confirmingClear = true;
+        var session = log;
+        try
+        {
+            var confirmation = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = "Clear this log?",
+                Content = "This discards all questions and screenshots in the current log.",
+                PrimaryButtonText = "Clear log",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await confirmation.ShowAsync() == ContentDialogResult.Primary && session == log)
+                ResetLog();
+        }
+        finally { confirmingClear = false; }
+    }
+
+    void ResetLog()
+    {
+        // Pending capture and picker callbacks retain the old session and can no longer act on this one.
+        log = new MeetingLog();
+        remembered = null;
+        entries.Items.Clear();
+        empty.Visibility = Visibility.Visible;
+        export.IsEnabled = false;
+        clear.IsEnabled = false;
+        draft?.Close();
+    }
+
     async void Capture()
     {
+        if (confirmingClear) return;
         if (draft != null) { Desktop.Reveal(draft); return; }
         if (capturing) return;
         capturing = true;
+        var session = log;
         try
         {
             var windows = WindowSelection.Candidates(Desktop.FindZoomWindows(), remembered);
@@ -77,18 +116,20 @@ internal sealed class MainWindow : Window
                 var list = new ListBox { ItemsSource = windows.Select(w => w.Title).ToArray(), SelectedIndex = 0 };
                 var picker = new ContentDialog { XamlRoot = Content.XamlRoot, Title = "Choose a Zoom window",
                     Content = list, PrimaryButtonText = "Capture", CloseButtonText = "Cancel" };
-                if (await picker.ShowAsync() != ContentDialogResult.Primary) return;
+                if (await picker.ShowAsync() != ContentDialogResult.Primary || session != log) return;
                 remembered = target = windows[list.SelectedIndex];
             }
             if (target.Minimized) throw new InvalidOperationException("Restore the Zoom window and try again.");
             var snapshot = await WindowCapture.TakeAsync(target.Handle);
+            if (session != log) return;
             var thumb = await ThumbnailAsync(snapshot.Png);
+            if (session != log) return;
             draft = new NoteWindow(thumb);
             var editor = draft;
             draft.Closed += (_, _) =>
             {
-                draft = null;
-                if (log.Finish(snapshot, editor.Result) is not {} entry) return;
+                if (draft == editor) draft = null;
+                if (session != log || session.Finish(snapshot, editor.Result) is not {} entry) return;
                 var row = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 12) };
                 row.Children.Add(new TextBlock { Text = entry.Image.Time.ToString("g") });
                 row.Children.Add(new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
@@ -97,12 +138,18 @@ internal sealed class MainWindow : Window
                 empty.Visibility = Visibility.Collapsed;
                 entries.Items.Add(row);
                 export.IsEnabled = true;
+                clear.IsEnabled = true;
                 Reveal();
                 entries.ScrollIntoView(row);
             };
             Desktop.Reveal(draft);
         }
-        catch (Exception ex) { Reveal(); Warn($"Capture failed. {ex.Message} Check the meeting window and retry."); }
+        catch (Exception ex)
+        {
+            if (session != log) return;
+            Reveal();
+            Warn($"Capture failed. {ex.Message} Check the meeting window and retry.");
+        }
         finally { capturing = false; }
     }
 
@@ -123,13 +170,15 @@ internal sealed class MainWindow : Window
 
     async Task ExportAsync()
     {
+        var session = log;
         try
         {
             var picker = new FileSavePicker { SuggestedFileName = $"Screen Questions {DateTime.Now:yyyy-MM-dd HH-mm}" };
             picker.FileTypeChoices.Add("Markdown", new List<string> { ".md" });
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
             var file = await picker.PickSaveFileAsync();
-            if (file != null) await Markdown.ExportAsync(file.Path, log.Entries.ToArray());
+            if (file != null && session == log)
+                await Markdown.ExportAsync(file.Path, session.Entries.ToArray());
         }
         catch (Exception ex) { Warn($"Export failed. {ex.Message} Choose a writable location and retry."); }
     }
