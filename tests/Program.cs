@@ -20,6 +20,9 @@ Check(WindowSelection.Candidates([meeting with { ClassName = "ZPContentViewWndCl
 Check(WindowSelection.Candidates([meeting, shared, second], null).Count == 2, "ambiguous shares");
 Check(WindowSelection.Candidates([meeting, shared, second], second).SequenceEqual([second]), "reuse selection");
 Check(WindowSelection.Candidates([meeting], second).SequenceEqual([meeting]), "closed selection");
+Check(WindowSelection.IsMeetingWindow(meeting) && !WindowSelection.IsMeetingWindow(shared),
+    "inspect only meeting windows for embedded slides");
+SlideCropChecks.Run(Check);
 
 var dir = Directory.CreateTempSubdirectory();
 try
