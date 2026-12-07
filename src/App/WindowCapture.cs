@@ -11,13 +11,13 @@ namespace ScreenQuestions;
 
 internal static class WindowCapture
 {
-    public static async Task<Snapshot> TakeAsync(nint hwnd)
+    public static async Task<Snapshot> TakeAsync(ZoomWindow window)
     {
         if (!GraphicsCaptureSession.IsSupported())
             throw new InvalidOperationException("Window capture is unavailable on this device.");
         var interop = GraphicsCaptureItem.As<ICaptureItemInterop>();
         var iid = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
-        interop.CreateForWindow(hwnd, ref iid, out var raw);
+        interop.CreateForWindow(window.Handle, ref iid, out var raw);
         GraphicsCaptureItem item;
         try { item = GraphicsCaptureItem.FromAbi(raw); }
         finally { Marshal.Release(raw); }
@@ -38,22 +38,56 @@ internal static class WindowCapture
                 throw new InvalidOperationException("The Zoom window changed size.");
             var time = DateTimeOffset.Now;
             using var pixels = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
-            using var stream = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetSoftwareBitmap(pixels);
-            await encoder.FlushAsync();
-            stream.Seek(0);
-            using var reader = new DataReader(stream);
-            var size = checked((uint)stream.Size);
-            if (await reader.LoadAsync(size) != size) throw new IOException("Incomplete screenshot.");
-            var png = new byte[size];
-            reader.ReadBytes(png);
-            return new Snapshot(time, png);
+            return new Snapshot(time, await EncodePngAsync(pixels, WindowSelection.IsMeetingWindow(window)));
         }
         finally { item.Closed -= OnClosed; }
 
         void OnClosed(GraphicsCaptureItem sender, object args) =>
             ready.TrySetException(new InvalidOperationException("The Zoom window closed."));
+    }
+
+    internal static async Task<byte[]> EncodePngAsync(SoftwareBitmap pixels, bool findSlide)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetSoftwareBitmap(pixels);
+        if (findSlide && FindSlideCrop(pixels) is {} slide)
+        {
+            encoder.BitmapTransform.Bounds = new BitmapBounds
+            {
+                X = (uint)slide.X,
+                Y = (uint)slide.Y,
+                Width = (uint)slide.Width,
+                Height = (uint)slide.Height
+            };
+        }
+        await encoder.FlushAsync();
+        stream.Seek(0);
+        using var reader = new DataReader(stream);
+        var size = checked((uint)stream.Size);
+        if (await reader.LoadAsync(size) != size) throw new IOException("Incomplete screenshot.");
+        var png = new byte[size];
+        reader.ReadBytes(png);
+        return png;
+    }
+
+    static SlideBounds? FindSlideCrop(SoftwareBitmap pixels)
+    {
+        if (pixels.BitmapPixelFormat != BitmapPixelFormat.Bgra8) return null;
+        try
+        {
+            var bytes = new byte[checked(pixels.PixelWidth * pixels.PixelHeight * 4)];
+            var buffer = new Windows.Storage.Streams.Buffer((uint)bytes.Length) { Length = (uint)bytes.Length };
+            pixels.CopyToBuffer(buffer);
+            using var reader = DataReader.FromBuffer(buffer);
+            reader.ReadBytes(bytes);
+            return SlideCrop.Find(bytes, pixels.PixelWidth, pixels.PixelHeight);
+        }
+        catch (COMException)
+        {
+            // Pixel inspection is optional. The original bitmap can still be encoded.
+            return null;
+        }
     }
 
     static IDirect3DDevice CreateDevice()

@@ -20,6 +20,9 @@ Check(WindowSelection.Candidates([meeting with { ClassName = "ZPContentViewWndCl
 Check(WindowSelection.Candidates([meeting, shared, second], null).Count == 2, "ambiguous shares");
 Check(WindowSelection.Candidates([meeting, shared, second], second).SequenceEqual([second]), "reuse selection");
 Check(WindowSelection.Candidates([meeting], second).SequenceEqual([meeting]), "closed selection");
+Check(WindowSelection.IsMeetingWindow(meeting) && !WindowSelection.IsMeetingWindow(shared),
+    "inspect only meeting windows for embedded slides");
+SlideCropChecks.Run(Check);
 
 var hidden = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 int defaultTimeout = IdleTimeoutPreference.DefaultMinutes;
@@ -82,5 +85,26 @@ try
     try { await Markdown.ExportAsync(path, log.Entries, new CancellationToken(true)); throw new Exception("Expected cancellation"); }
     catch (OperationCanceledException) { }
     Check(await File.ReadAllTextAsync(path) == md && dir.GetFiles().Length == 1, "cancellation preserves export");
+
+    var editLog = new MeetingLog();
+    var firstCopy = editLog.Finish(first, "Original");
+    var editTarget = editLog.Finish(first, "Original")!;
+    Check(editLog.UpdateNote(editTarget, null) is null && ReferenceEquals(editLog.Entries[1], editTarget),
+        "cancel an edit");
+
+    var revised = editLog.UpdateNote(editTarget, "Updated note")!;
+    Check(editLog.Entries.Count == 2 && ReferenceEquals(editLog.Entries[0], firstCopy) &&
+        ReferenceEquals(editLog.Entries[1], revised) && ReferenceEquals(revised.Image, first) &&
+        revised.Note == "Updated note", "edit the selected entry by identity, preserving order and screenshot");
+    Check(editLog.UpdateNote(editTarget, "Stale edit") is null, "ignore an edit to a replaced entry");
+    await Markdown.ExportAsync(path, editLog.Entries);
+    var revisedMarkdown = await File.ReadAllTextAsync(path);
+    Check(revisedMarkdown.Contains("Updated note") && Regex.Matches(revisedMarkdown, "Original").Count == 1,
+        "export the updated note");
+
+    var screenshotOnly = editLog.UpdateNote(revised, "")!;
+    Check(screenshotOnly.Note == "" && ReferenceEquals(editLog.Entries[1], screenshotOnly), "save an empty edit");
+    Check(editLog.UpdateNote(screenshotOnly, "Added to screenshot")?.Note == "Added to screenshot",
+        "add a note to a screenshot-only entry");
 }
 finally { dir.Delete(true); }

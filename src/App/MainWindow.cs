@@ -1,8 +1,10 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using ScreenQuestions.Core;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using Forms = System.Windows.Forms;
@@ -24,9 +26,11 @@ internal sealed class MainWindow : Window
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 24, 8, 0) };
     readonly Forms.NotifyIcon tray;
     readonly HotKey hotKey;
-    bool capturing, confirmingClear, quitting;
+    bool capturing, confirmingClear, quitting, openingScreenshot;
     NoteWindow? draft;
     SettingsWindow? settingsWindow;
+    ScreenshotWindow? screenshotWindow;
+    Button? screenshotTrigger;
     ZoomWindow? remembered;
 
     public MainWindow()
@@ -55,6 +59,11 @@ internal sealed class MainWindow : Window
         Grid.SetRow(status, 1);
         grid.Children.Add(status);
         entries.SelectionMode = ListViewSelectionMode.None;
+        entries.ItemContainerStyle = new Style(typeof(ListViewItem))
+        {
+            Setters = { new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(entries, ScrollBarVisibility.Disabled);
         Grid.SetRow(entries, 2);
         grid.Children.Add(entries);
         Grid.SetRow(empty, 2);
@@ -70,6 +79,7 @@ internal sealed class MainWindow : Window
             quitting = true;
             settingsWindow?.Close();
             draft?.Close();
+            screenshotWindow?.Close();
             Close();
         });
         tray = new Forms.NotifyIcon { Text = Title, Icon = System.Drawing.SystemIcons.Application,
@@ -155,6 +165,8 @@ internal sealed class MainWindow : Window
         empty.Visibility = Visibility.Visible;
         export.IsEnabled = false;
         clear.IsEnabled = false;
+        screenshotTrigger = null;
+        screenshotWindow?.Close();
         draft?.Close();
     }
 
@@ -181,9 +193,9 @@ internal sealed class MainWindow : Window
                 remembered = target = windows[list.SelectedIndex];
             }
             if (target.Minimized) throw new InvalidOperationException("Restore the Zoom window and try again.");
-            var snapshot = await WindowCapture.TakeAsync(target.Handle);
+            var snapshot = await WindowCapture.TakeAsync(target);
             if (session != log) return;
-            var thumb = await ThumbnailAsync(snapshot.Png);
+            var thumb = await LoadImageAsync(snapshot.Png, 480);
             if (session != log) return;
             draft = new NoteWindow(thumb);
             var editor = draft;
@@ -193,9 +205,43 @@ internal sealed class MainWindow : Window
                 if (session != log || session.Finish(snapshot, editor.Result) is not {} entry) return;
                 var row = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 12) };
                 row.Children.Add(new TextBlock { Text = entry.Image.Time.ToString("g") });
-                row.Children.Add(new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
-                    HorizontalAlignment = HorizontalAlignment.Left });
-                row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                var preview = new Image { Source = thumb, Stretch = Stretch.Uniform };
+                preview.Loaded += async (_, _) =>
+                {
+                    try
+                    {
+                        var fullSize = await LoadImageAsync(entry.Image.Png, 0);
+                        if (preview.IsLoaded) preview.Source = fullSize;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (preview.IsLoaded) Warn($"Could not load the full-resolution preview. {ex.Message}");
+                    }
+                };
+                preview.Unloaded += (_, _) => preview.Source = thumb;
+                var thumbnail = new Button
+                {
+                    Content = preview,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(0)
+                };
+                AutomationProperties.SetName(thumbnail, $"Open screenshot captured {entry.Image.Time:g}");
+                ToolTipService.SetToolTip(thumbnail, "Open full-size screenshot");
+                thumbnail.Click += async (_, _) => await OpenScreenshotAsync(entry.Image, thumbnail, preview.Source as BitmapImage);
+                row.Children.Add(thumbnail);
+                var note = new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+                row.Children.Add(note);
+                var edit = new Button { Content = "Edit note" };
+                edit.Click += (_, _) => EditEntry(thumb, entry, updated =>
+                {
+                    entry = updated;
+                    note.Text = updated.Note;
+                });
+                row.Children.Add(edit);
+                var copy = new Button { Content = "Copy image" };
+                copy.Click += async (_, _) => await CopyImageAsync(entry.Image.Png);
+                row.Children.Add(copy);
                 empty.Visibility = Visibility.Collapsed;
                 entries.Items.Add(row);
                 export.IsEnabled = true;
@@ -214,7 +260,55 @@ internal sealed class MainWindow : Window
         finally { capturing = false; }
     }
 
-    static async Task<BitmapImage> ThumbnailAsync(byte[] png)
+    void EditEntry(BitmapImage preview, Entry entry, Action<Entry> apply)
+    {
+        if (draft != null) { Desktop.Reveal(draft); return; }
+        if (capturing || quitting) return;
+
+        var editor = new NoteWindow(preview, entry.Note);
+        draft = editor;
+        editor.Closed += (_, _) =>
+        {
+            if (draft != editor) return;
+            draft = null;
+            if (!quitting && log.UpdateNote(entry, editor.Result) is {} updated)
+                apply(updated);
+        };
+        Desktop.Reveal(editor);
+    }
+
+    async Task OpenScreenshotAsync(Snapshot snapshot, Button trigger, BitmapImage? preview)
+    {
+        if (openingScreenshot) return;
+        openingScreenshot = true;
+        var session = log;
+        try
+        {
+            var image = preview is { DecodePixelWidth: 0 } ? preview : await LoadImageAsync(snapshot.Png, 0);
+            if (quitting || session != log) return;
+            if (screenshotWindow is null)
+            {
+                screenshotWindow = new ScreenshotWindow(this);
+                screenshotWindow.Closed += (_, _) =>
+                {
+                    screenshotWindow = null;
+                    var previousTrigger = screenshotTrigger;
+                    screenshotTrigger = null;
+                    if (quitting || previousTrigger is null) return;
+                    Reveal();
+                    previousTrigger.Focus(FocusState.Programmatic);
+                };
+            }
+
+            screenshotTrigger = trigger;
+            screenshotWindow.SetImage(image, snapshot.Time);
+            Desktop.Reveal(screenshotWindow);
+        }
+        catch (Exception ex) { Warn($"Could not open the screenshot. {ex.Message}"); }
+        finally { openingScreenshot = false; }
+    }
+
+    static async Task<BitmapImage> LoadImageAsync(byte[] png, int decodeWidth)
     {
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream))
@@ -224,7 +318,7 @@ internal sealed class MainWindow : Window
             writer.DetachStream();
         }
         stream.Seek(0);
-        var image = new BitmapImage { DecodePixelWidth = 480 };
+        var image = new BitmapImage { DecodePixelWidth = decodeWidth };
         await image.SetSourceAsync(stream);
         return image;
     }
@@ -242,6 +336,38 @@ internal sealed class MainWindow : Window
                 await Markdown.ExportAsync(file.Path, session.Entries.ToArray());
         }
         catch (Exception ex) { Warn($"Export failed. {ex.Message} Choose a writable location and retry."); }
+    }
+
+    async Task CopyImageAsync(byte[] png)
+    {
+        try
+        {
+            using var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream))
+            {
+                writer.WriteBytes(png);
+                await writer.StoreAsync();
+                writer.DetachStream();
+            }
+            stream.Seek(0);
+
+            var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+            package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
+            if (!Clipboard.SetContentWithOptions(package, null))
+            {
+                Warn("Could not copy the image. Try again when the clipboard is available.");
+                return;
+            }
+
+            Clipboard.Flush();
+            status.Severity = InfoBarSeverity.Success;
+            status.Message = "Image copied to the clipboard.";
+            status.IsOpen = true;
+        }
+        catch (Exception ex)
+        {
+            Warn($"Could not copy the image. {ex.Message} Try again.");
+        }
     }
 
     void Warn(string message)

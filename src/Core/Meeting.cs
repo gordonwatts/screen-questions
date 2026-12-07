@@ -4,6 +4,8 @@ public record ZoomWindow(nint Handle, int ProcessId, string Title, string ClassN
 
 public static class WindowSelection
 {
+    public static bool IsMeetingWindow(ZoomWindow window) => Rank(window) == 1;
+
     static int Rank(ZoomWindow w)
     {
         var title = w.Title.ToLowerInvariant();
@@ -45,6 +47,16 @@ public sealed class MeetingLog
         var entry = new Entry(image, note);
         entries.Add(entry);
         return entry;
+    }
+
+    public Entry? UpdateNote(Entry entry, string? note)
+    {
+        if (note is null) return null;
+        var index = entries.FindIndex(saved => ReferenceEquals(saved, entry));
+        if (index < 0) return null;
+        var updated = entry with { Note = note };
+        entries[index] = updated;
+        return updated;
     }
 }
 
