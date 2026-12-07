@@ -81,7 +81,7 @@ internal sealed class MainWindow : Window
                 remembered = target = windows[list.SelectedIndex];
             }
             if (target.Minimized) throw new InvalidOperationException("Restore the Zoom window and try again.");
-            var snapshot = await WindowCapture.TakeAsync(target.Handle);
+            var snapshot = await WindowCapture.TakeAsync(target);
             var thumb = await ThumbnailAsync(snapshot.Png);
             draft = new NoteWindow(thumb);
             var editor = draft;

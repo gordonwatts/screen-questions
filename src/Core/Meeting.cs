@@ -4,6 +4,8 @@ public record ZoomWindow(nint Handle, int ProcessId, string Title, string ClassN
 
 public static class WindowSelection
 {
+    public static bool IsMeetingWindow(ZoomWindow window) => Rank(window) == 1;
+
     static int Rank(ZoomWindow w)
     {
         var title = w.Title.ToLowerInvariant();
