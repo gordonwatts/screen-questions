@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using ScreenQuestions.Core;
 using Windows.Storage.Pickers;
@@ -44,6 +45,11 @@ internal sealed class MainWindow : Window
         Grid.SetRow(status, 1);
         grid.Children.Add(status);
         entries.SelectionMode = ListViewSelectionMode.None;
+        entries.ItemContainerStyle = new Style(typeof(ListViewItem))
+        {
+            Setters = { new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch) }
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(entries, ScrollBarVisibility.Disabled);
         Grid.SetRow(entries, 2);
         grid.Children.Add(entries);
         Grid.SetRow(empty, 2);
@@ -94,16 +100,30 @@ internal sealed class MainWindow : Window
                 if (log.Finish(snapshot, editor.Result) is not {} entry) return;
                 var row = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 12) };
                 row.Children.Add(new TextBlock { Text = entry.Image.Time.ToString("g") });
+                var preview = new Image { Source = thumb, Stretch = Stretch.Uniform };
+                preview.Loaded += async (_, _) =>
+                {
+                    try
+                    {
+                        var fullSize = await LoadImageAsync(entry.Image.Png, 0);
+                        if (preview.IsLoaded) preview.Source = fullSize;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (preview.IsLoaded) Warn($"Could not load the full-resolution preview. {ex.Message}");
+                    }
+                };
+                preview.Unloaded += (_, _) => preview.Source = thumb;
                 var thumbnail = new Button
                 {
-                    Content = new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
-                        HorizontalAlignment = HorizontalAlignment.Left },
-                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Content = preview,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Padding = new Thickness(0)
                 };
                 AutomationProperties.SetName(thumbnail, $"Open screenshot captured {entry.Image.Time:g}");
                 ToolTipService.SetToolTip(thumbnail, "Open full-size screenshot");
-                thumbnail.Click += async (_, _) => await OpenScreenshotAsync(entry.Image, thumbnail);
+                thumbnail.Click += async (_, _) => await OpenScreenshotAsync(entry.Image, thumbnail, preview.Source as BitmapImage);
                 row.Children.Add(thumbnail);
                 row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
                 empty.Visibility = Visibility.Collapsed;
@@ -118,13 +138,13 @@ internal sealed class MainWindow : Window
         finally { capturing = false; }
     }
 
-    async Task OpenScreenshotAsync(Snapshot snapshot, Button trigger)
+    async Task OpenScreenshotAsync(Snapshot snapshot, Button trigger, BitmapImage? preview)
     {
         if (openingScreenshot) return;
         openingScreenshot = true;
         try
         {
-            var image = await LoadImageAsync(snapshot.Png, 0);
+            var image = preview is { DecodePixelWidth: 0 } ? preview : await LoadImageAsync(snapshot.Png, 0);
             if (quitting) return;
             if (screenshotWindow is null)
             {
