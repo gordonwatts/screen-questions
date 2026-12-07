@@ -93,7 +93,15 @@ internal sealed class MainWindow : Window
                 row.Children.Add(new TextBlock { Text = entry.Image.Time.ToString("g") });
                 row.Children.Add(new Image { Source = thumb, MaxWidth = 480, MaxHeight = 220,
                     HorizontalAlignment = HorizontalAlignment.Left });
-                row.Children.Add(new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+                var note = new TextBlock { Text = entry.Note, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+                row.Children.Add(note);
+                var edit = new Button { Content = "Edit note" };
+                edit.Click += (_, _) => EditEntry(thumb, entry, updated =>
+                {
+                    entry = updated;
+                    note.Text = updated.Note;
+                });
+                row.Children.Add(edit);
                 empty.Visibility = Visibility.Collapsed;
                 entries.Items.Add(row);
                 export.IsEnabled = true;
@@ -104,6 +112,23 @@ internal sealed class MainWindow : Window
         }
         catch (Exception ex) { Reveal(); Warn($"Capture failed. {ex.Message} Check the meeting window and retry."); }
         finally { capturing = false; }
+    }
+
+    void EditEntry(BitmapImage preview, Entry entry, Action<Entry> apply)
+    {
+        if (draft != null) { Desktop.Reveal(draft); return; }
+        if (capturing || quitting) return;
+
+        var editor = new NoteWindow(preview, entry.Note);
+        draft = editor;
+        editor.Closed += (_, _) =>
+        {
+            if (draft != editor) return;
+            draft = null;
+            if (!quitting && log.UpdateNote(entry, editor.Result) is {} updated)
+                apply(updated);
+        };
+        Desktop.Reveal(editor);
     }
 
     static async Task<BitmapImage> ThumbnailAsync(byte[] png)

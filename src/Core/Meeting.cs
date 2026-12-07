@@ -46,6 +46,16 @@ public sealed class MeetingLog
         entries.Add(entry);
         return entry;
     }
+
+    public Entry? UpdateNote(Entry entry, string? note)
+    {
+        if (note is null) return null;
+        var index = entries.FindIndex(saved => ReferenceEquals(saved, entry));
+        if (index < 0) return null;
+        var updated = entry with { Note = note };
+        entries[index] = updated;
+        return updated;
+    }
 }
 
 public static class Markdown
