@@ -33,6 +33,8 @@ internal sealed class HotKey : Forms.NativeWindow, IDisposable
 
 internal static class Desktop
 {
+    public static string IconPath { get; } = Path.Combine(AppContext.BaseDirectory, "ScreenQuestions.ico");
+
     public static List<ZoomWindow> FindZoomWindows()
     {
         var result = new List<ZoomWindow>();

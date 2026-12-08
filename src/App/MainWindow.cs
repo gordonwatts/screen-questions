@@ -25,6 +25,7 @@ internal sealed class MainWindow : Window
     readonly TextBlock empty = new() { Text = "Press Ctrl+Alt+Q during a Zoom meeting to capture your first question.",
         TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 24, 8, 0) };
     readonly Forms.NotifyIcon tray;
+    readonly System.Drawing.Icon trayIcon;
     readonly HotKey hotKey;
     bool capturing, confirmingClear, quitting, openingScreenshot;
     NoteWindow? draft;
@@ -36,6 +37,7 @@ internal sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "Screen Questions";
+        AppWindow.SetIcon(Desktop.IconPath);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(680, 760));
         var grid = new Grid { Padding = new Thickness(16), RowSpacing = 8 };
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -82,7 +84,8 @@ internal sealed class MainWindow : Window
             screenshotWindow?.Close();
             Close();
         });
-        tray = new Forms.NotifyIcon { Text = Title, Icon = System.Drawing.SystemIcons.Application,
+        trayIcon = new System.Drawing.Icon(Desktop.IconPath, Forms.SystemInformation.SmallIconSize);
+        tray = new Forms.NotifyIcon { Text = Title, Icon = trayIcon,
             ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => Reveal();
         hotKey = new HotKey(WinRT.Interop.WindowNative.GetWindowHandle(this), Capture);
@@ -99,7 +102,13 @@ internal sealed class MainWindow : Window
             logIdle.MarkHidden(DateTimeOffset.UtcNow);
             AppWindow.Hide();
         };
-        Closed += (_, _) => { hotKey.Dispose(); tray.Dispose(); menu.Dispose(); };
+        Closed += (_, _) =>
+        {
+            hotKey.Dispose();
+            tray.Dispose();
+            trayIcon.Dispose();
+            menu.Dispose();
+        };
     }
 
     public void Reveal()

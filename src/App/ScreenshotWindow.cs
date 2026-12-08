@@ -20,6 +20,7 @@ internal sealed class ScreenshotWindow : Window
 
     public ScreenshotWindow(Window owner)
     {
+        AppWindow.SetIcon(Desktop.IconPath);
         scroller = new ScrollViewer
         {
             Content = nativeImage,

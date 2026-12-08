@@ -14,6 +14,7 @@ internal sealed class NoteWindow : Window
     public NoteWindow(BitmapImage preview, string? existingNote = null)
     {
         Title = existingNote is null ? "Add a question" : "Edit question";
+        AppWindow.SetIcon(Desktop.IconPath);
         var note = new TextBox { Header = "Note", Text = existingNote ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Stretch };
         var grid = new Grid { Padding = new Thickness(16), RowSpacing = 8 };

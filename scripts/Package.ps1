@@ -27,8 +27,6 @@ try {
         if ($reader.ReadUInt16() -ne $expectedMachine) { throw "Executable architecture differs from $Architecture" }
     } finally { $reader.Dispose() }
     $manifest.Save("$stage/AppxManifest.xml")
-    New-Item -ItemType Directory -Force "$stage/Assets" | Out-Null
-    Copy-Item "$root/packaging/Assets/*.png" "$stage/Assets"
     $sdk = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/makeappx.exe" |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
     if (!$sdk) { throw 'Install the Windows 10 or 11 SDK with MakeAppx.' }

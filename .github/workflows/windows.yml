@@ -36,7 +36,7 @@ jobs:
           $package = Get-Item artifacts/*.msix
           $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
           try {
-            foreach ($file in 'resources.pri', 'App.xbf') {
+            foreach ($file in 'resources.pri', 'App.xbf', 'ScreenQuestions.ico') {
               if ($zip.GetEntry($file).Length -le 0) { throw "Missing startup resource in MSIX: $file" }
             }
           } finally { $zip.Dispose() }
