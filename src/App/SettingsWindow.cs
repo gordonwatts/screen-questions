@@ -11,6 +11,7 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow(int timeoutMinutes, Action<int> save)
     {
         Title = "Screen Questions Settings";
+        AppWindow.SetIcon(Desktop.IconPath);
         var timeout = new TextBox
         {
             Header = "Clear log after (minutes)",
