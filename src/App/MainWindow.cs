@@ -14,6 +14,10 @@ namespace ScreenQuestions;
 internal sealed class MainWindow : Window
 {
     MeetingLog log = new();
+    readonly LogIdleTimeout logIdle = new();
+    readonly string idleTimeoutPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Screen Questions", "idle-timeout-minutes.txt");
+    int idleTimeoutMinutes = IdleTimeoutPreference.DefaultMinutes;
     readonly ListView entries = new();
     readonly InfoBar status = new() { IsClosable = true };
     readonly Button export = new() { Content = "Export Markdown", IsEnabled = false };
@@ -24,6 +28,7 @@ internal sealed class MainWindow : Window
     readonly HotKey hotKey;
     bool capturing, confirmingClear, quitting, openingScreenshot;
     NoteWindow? draft;
+    SettingsWindow? settingsWindow;
     ScreenshotWindow? screenshotWindow;
     Button? screenshotTrigger;
     ZoomWindow? remembered;
@@ -45,6 +50,11 @@ internal sealed class MainWindow : Window
         buttons.Children.Add(capture);
         buttons.Children.Add(export);
         buttons.Children.Add(clear);
+        var settings = new Button { Content = new SymbolIcon(Symbol.Setting) };
+        AutomationProperties.SetName(settings, "Settings");
+        ToolTipService.SetToolTip(settings, "Settings");
+        settings.Click += (_, _) => ShowSettings();
+        buttons.Children.Add(settings);
         grid.Children.Add(buttons);
         Grid.SetRow(status, 1);
         grid.Children.Add(status);
@@ -63,16 +73,66 @@ internal sealed class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Show log", null, (_, _) => Reveal());
         menu.Items.Add("Capture", null, (_, _) => Capture());
-        menu.Items.Add("Quit", null, (_, _) => { quitting = true; draft?.Close(); screenshotWindow?.Close(); Close(); });
+        menu.Items.Add("Settings", null, (_, _) => ShowSettings());
+        menu.Items.Add("Quit", null, (_, _) =>
+        {
+            quitting = true;
+            settingsWindow?.Close();
+            draft?.Close();
+            screenshotWindow?.Close();
+            Close();
+        });
         tray = new Forms.NotifyIcon { Text = Title, Icon = System.Drawing.SystemIcons.Application,
             ContextMenuStrip = menu, Visible = true };
         tray.DoubleClick += (_, _) => Reveal();
         hotKey = new HotKey(WinRT.Interop.WindowNative.GetWindowHandle(this), Capture);
+        try { idleTimeoutMinutes = IdleTimeoutPreference.Load(idleTimeoutPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Warn($"Could not load settings. Using {idleTimeoutMinutes} minutes. {ex.Message}");
+        }
         if (!hotKey.Registered) Warn("Ctrl+Alt+Q is already in use. Use Capture to take a screenshot.");
-        AppWindow.Closing += (_, e) => { if (!quitting) { e.Cancel = true; AppWindow.Hide(); } };
+        AppWindow.Closing += (_, e) =>
+        {
+            if (quitting) return;
+            e.Cancel = true;
+            logIdle.MarkHidden(DateTimeOffset.UtcNow);
+            AppWindow.Hide();
+        };
         Closed += (_, _) => { hotKey.Dispose(); tray.Dispose(); menu.Dispose(); };
     }
-    public void Reveal() => Desktop.Reveal(this);
+
+    public void Reveal()
+    {
+        ResetExpiredLog();
+        ShowLog();
+    }
+
+    void ShowLog()
+    {
+        logIdle.MarkVisible();
+        Desktop.Reveal(this);
+    }
+
+    void ShowSettings()
+    {
+        if (settingsWindow is null)
+        {
+            settingsWindow = new SettingsWindow(idleTimeoutMinutes, minutes =>
+            {
+                IdleTimeoutPreference.Save(idleTimeoutPath, minutes);
+                idleTimeoutMinutes = minutes;
+            });
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+        }
+        Desktop.Reveal(settingsWindow);
+    }
+
+    void ResetExpiredLog()
+    {
+        if (logIdle.TryExpire(DateTimeOffset.UtcNow, idleTimeoutMinutes, draft != null || capturing || confirmingClear))
+            ResetLog();
+    }
 
     async Task ConfirmClearAsync()
     {
@@ -115,6 +175,7 @@ internal sealed class MainWindow : Window
         if (confirmingClear) return;
         if (draft != null) { Desktop.Reveal(draft); return; }
         if (capturing) return;
+        ResetExpiredLog();
         capturing = true;
         var session = log;
         try
@@ -185,7 +246,7 @@ internal sealed class MainWindow : Window
                 entries.Items.Add(row);
                 export.IsEnabled = true;
                 clear.IsEnabled = true;
-                Reveal();
+                ShowLog();
                 entries.ScrollIntoView(row);
             };
             Desktop.Reveal(draft);

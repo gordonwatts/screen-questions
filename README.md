@@ -10,7 +10,7 @@ Open Screen Questions before the meeting. Press **Ctrl+Alt+Q** or click **Captur
 
 When a light-background slide has clear borders inside the Zoom meeting window, Screen Questions captures just the slide. Other captures use the entire selected window.
 
-**Export Markdown** writes a single file containing the full-resolution images. Use a Markdown reader that permits image data URIs. Closing the log hides it in the notification area. **Quit** discards the current session.
+**Export Markdown** writes a single file containing the full-resolution images. Use a Markdown reader that permits image data URIs. Closing the log hides it in the notification area. After two hours continuously hidden, reopening the log or taking a new capture starts a fresh session. Change the timeout in **Settings** on the log window or notification-area menu. An open note editor keeps its session active while you finish the note. **Quit** discards the current session.
 
 ## Development
 

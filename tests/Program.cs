@@ -24,6 +24,43 @@ Check(WindowSelection.IsMeetingWindow(meeting) && !WindowSelection.IsMeetingWind
     "inspect only meeting windows for embedded slides");
 SlideCropChecks.Run(Check);
 
+var hidden = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+int defaultTimeout = IdleTimeoutPreference.DefaultMinutes;
+var expires = hidden.AddHours(2);
+var idle = new LogIdleTimeout();
+Check(!idle.TryExpire(expires, defaultTimeout, false), "visible log does not expire");
+idle.MarkHidden(hidden);
+idle.MarkHidden(hidden.AddHours(1));
+Check(!idle.TryExpire(expires.AddTicks(-1), defaultTimeout, false), "short hide preserves the log");
+Check(!idle.TryExpire(expires, defaultTimeout, true), "active work defers expiration");
+Check(idle.TryExpire(expires, defaultTimeout, false), "continuous hide expires at exactly two hours by default");
+Check(!idle.TryExpire(expires, defaultTimeout, false), "fresh session while still hidden does not expire immediately");
+idle.MarkVisible();
+Check(!idle.TryExpire(expires.AddDays(1), defaultTimeout, false), "showing the log ends its hidden interval");
+idle.MarkHidden(expires.AddDays(1));
+Check(!idle.TryExpire(expires.AddDays(1).AddHours(1), defaultTimeout, false), "separate hides do not add together");
+
+const int shorterTimeout = 45;
+var configured = new LogIdleTimeout();
+configured.MarkHidden(hidden);
+Check(!configured.TryExpire(hidden.AddMinutes(shorterTimeout).AddTicks(-1), shorterTimeout, false) &&
+    configured.TryExpire(hidden.AddMinutes(shorterTimeout), shorterTimeout, false),
+    "a configured timeout changes the expiration boundary");
+
+var settingsDir = Directory.CreateTempSubdirectory();
+try
+{
+    var path = Path.Combine(settingsDir.FullName, "settings", "idle-timeout-minutes.txt");
+    Check(IdleTimeoutPreference.Load(path) == 120, "missing settings use a two-hour timeout");
+    IdleTimeoutPreference.Save(path, shorterTimeout);
+    Check(IdleTimeoutPreference.Load(path) == shorterTimeout, "a saved timeout survives a new read");
+    IdleTimeoutPreference.Save(path, 180);
+    Check(IdleTimeoutPreference.Load(path) == 180, "a new timeout replaces the previous value");
+    File.WriteAllText(path, "0");
+    Check(IdleTimeoutPreference.Load(path) == 120, "invalid settings use a two-hour timeout");
+}
+finally { settingsDir.Delete(true); }
+
 var dir = Directory.CreateTempSubdirectory();
 try
 {
