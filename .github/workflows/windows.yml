@@ -45,6 +45,7 @@ jobs:
           name: windows-${{ matrix.architecture }}
           path: artifacts/*.msix
           if-no-files-found: error
+          retention-days: 1
 
   sign:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -71,6 +72,7 @@ jobs:
             artifacts/*.msix
             artifacts/*.cer
           if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: sign
