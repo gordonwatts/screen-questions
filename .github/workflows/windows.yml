@@ -70,6 +70,7 @@ jobs:
           path: |
             artifacts/*.msix
             artifacts/*.cer
+            artifacts/*.zip
           if-no-files-found: error
 
   publish:
@@ -88,10 +89,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = @(Get-ChildItem artifacts -File | ForEach-Object FullName)
+          $version = $env:GITHUB_REF_NAME.Substring(1) + '.0'
+          $files = @('artifacts/ScreenQuestions.cer', 'packaging/Install.md')
+          foreach ($architecture in 'x64', 'arm64') {
+            $package = "artifacts/ScreenQuestions-$version-$architecture"
+            $files += "$package.msix", "$package.zip"
+          }
+          Get-Item -LiteralPath $files -ErrorAction Stop | Out-Null
           gh release view $env:GITHUB_REF_NAME *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:GITHUB_REF_NAME @files packaging/Install.md --clobber
+            gh release upload $env:GITHUB_REF_NAME @files --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME @files packaging/Install.md --verify-tag --title "Screen Questions $env:GITHUB_REF_NAME" --notes-file packaging/Install.md
+            gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Screen Questions $env:GITHUB_REF_NAME" --notes-file packaging/Install.md
           }
