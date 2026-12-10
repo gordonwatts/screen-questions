@@ -58,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = $env:RELEASE_TAG.Substring(1) + '.0'
+          $version = ./scripts/Get-MsixVersion.ps1 -Tag $env:RELEASE_TAG
           $files = @('artifacts/ScreenQuestions.cer', 'packaging/Install.md')
           foreach ($architecture in 'x64', 'arm64') {
             $package = "artifacts/ScreenQuestions-$version-$architecture"

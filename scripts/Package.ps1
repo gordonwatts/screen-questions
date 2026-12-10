@@ -2,10 +2,7 @@ param([string]$Tag, [string]$Output = 'artifacts', [ValidateSet('x64','arm64')][
 $ErrorActionPreference = 'Stop'
 $version = '1.0.0.0'
 if ($Tag) {
-    if ($Tag -cnotmatch '^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$') { throw "Invalid release tag: $Tag" }
-    $parts = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
-    if (($parts | Measure-Object -Maximum).Maximum -gt 65535 -or $parts[0] -eq 0) { throw 'MSIX requires major 1..65535 and minor/patch 0..65535.' }
-    $version = ($parts -join '.') + '.0'
+    $version = & "$PSScriptRoot/Get-MsixVersion.ps1" -Tag $Tag
 }
 $root = Split-Path $PSScriptRoot
 $out = (New-Item -ItemType Directory -Force $Output).FullName

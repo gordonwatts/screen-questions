@@ -1,6 +1,6 @@
 param([Parameter(Mandatory)][string]$Tag, [string]$Output = 'artifacts')
 $ErrorActionPreference = 'Stop'
-$expectedVersion = $Tag.Substring(1) + '.0'
+$expectedVersion = & "$PSScriptRoot/Get-MsixVersion.ps1" -Tag $Tag
 $instructions = Join-Path $PSScriptRoot '../packaging/Install.md'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pfx = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString() + '.pfx')

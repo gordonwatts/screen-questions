@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - name: Check release tag versions
+        shell: pwsh
+        run: ./tests/ReleaseVersionChecks.ps1
       - name: Run behavioral tests
         run: dotnet run --project tests/Checks.csproj -c Release
       - name: Build Release ${{ matrix.architecture }} and pack MSIX
