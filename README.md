@@ -18,6 +18,10 @@ On Windows x64 with the .NET 10 SDK and Windows SDK installed, run `dotnet run -
 
 ## GitHub releases
 
-GitHub Actions builds, tests, and packages pull requests and pushes to main on a hosted Windows runner. Workflow artifacts expire after one day. Pushing a version tag such as `v1.2.3` runs those checks and publishes signed x64 and ARM64 MSIX packages with version `1.2.3.0`, their shared public certificate, and installation instructions. Use major 1–65535 and minor and patch 0–65535.
+GitHub Actions builds, tests, and packages pull requests and pushes to main on a hosted Windows runner. Workflow artifacts expire after one day.
 
-Before tagging the first release, configure the GitHub **release** environment with `MSIX_PFX_BASE64` (the base64-encoded PFX) and `MSIX_PFX_PASSWORD`. Use a password-protected, self-signed SHA-256 code-signing certificate with subject `CN=Screen Questions`. Keep the private key with the release maintainer and reuse it across releases. Only the public certificate belongs in the release. See [test installation instructions](packaging/Install.md).
+Publish a release on GitHub with a tag such as `1.0.0a1` or `1.0.0`. The Windows release workflow builds from the tagged commit and attaches the signed x64 and ARM64 MSIX packages, their public certificate, installer ZIPs, and installation instructions to the release's Assets section.
+
+Tags accept an optional `v` prefix and an optional `aN`, `bN`, or `rcN` suffix (N from 1 to 9999). Use major 1–65535 and minor and patch 0–65535. The MSIX revision orders alphas, betas, release candidates, and the final release for Windows upgrades. For example, `1.0.0a1` becomes `1.0.0.1` and `1.0.0` becomes `1.0.0.65535`.
+
+Before publishing the first release, configure the GitHub **release** environment with `MSIX_PFX_BASE64` (the base64-encoded PFX) and `MSIX_PFX_PASSWORD`. Use a password-protected, self-signed SHA-256 code-signing certificate with subject `CN=Screen Questions`. Keep the private key with the release maintainer and reuse it across releases. Only the public certificate belongs in the release. See [test installation instructions](packaging/Install.md).

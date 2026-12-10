@@ -1,10 +1,14 @@
-name: Windows build and release
+name: Windows build
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,19 +21,21 @@ jobs:
         architecture: [x64, arm64]
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - name: Check release tag versions
+        shell: pwsh
+        run: ./tests/ReleaseVersionChecks.ps1
       - name: Run behavioral tests
         run: dotnet run --project tests/Checks.csproj -c Release
       - name: Build Release ${{ matrix.architecture }} and pack MSIX
         shell: pwsh
         env:
           ARCH: ${{ matrix.architecture }}
-        run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { ./scripts/Package.ps1 -Architecture $env:ARCH -Tag $env:GITHUB_REF_NAME }
-          else { ./scripts/Package.ps1 -Architecture $env:ARCH }
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: ./scripts/Package.ps1 -Architecture $env:ARCH -Tag $env:RELEASE_TAG
       - name: Check packaged startup resources
         shell: pwsh
         run: |
@@ -40,67 +46,9 @@ jobs:
               if ($zip.GetEntry($file).Length -le 0) { throw "Missing startup resource in MSIX: $file" }
             }
           } finally { $zip.Dispose() }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.architecture }}
           path: artifacts/*.msix
           if-no-files-found: error
           retention-days: 1
-
-  sign:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
-    runs-on: windows-2025
-    environment: release
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: windows-*
-          merge-multiple: true
-          path: artifacts
-      - name: Sign and verify package
-        shell: pwsh
-        env:
-          MSIX_PFX_BASE64: ${{ secrets.MSIX_PFX_BASE64 }}
-          MSIX_PFX_PASSWORD: ${{ secrets.MSIX_PFX_PASSWORD }}
-        run: ./scripts/Sign.ps1 -Tag $env:GITHUB_REF_NAME
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-release
-          path: |
-            artifacts/*.msix
-            artifacts/*.cer
-            artifacts/*.zip
-          if-no-files-found: error
-          retention-days: 1
-
-  publish:
-    needs: sign
-    runs-on: windows-2025
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: signed-release
-          path: artifacts
-      - name: Publish GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $version = $env:GITHUB_REF_NAME.Substring(1) + '.0'
-          $files = @('artifacts/ScreenQuestions.cer', 'packaging/Install.md')
-          foreach ($architecture in 'x64', 'arm64') {
-            $package = "artifacts/ScreenQuestions-$version-$architecture"
-            $files += "$package.msix", "$package.zip"
-          }
-          Get-Item -LiteralPath $files -ErrorAction Stop | Out-Null
-          gh release view $env:GITHUB_REF_NAME *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:GITHUB_REF_NAME @files --clobber
-          } else {
-            gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Screen Questions $env:GITHUB_REF_NAME" --notes-file packaging/Install.md
-          }

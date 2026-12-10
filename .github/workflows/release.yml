@@ -1,0 +1,69 @@
+name: Windows release
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name }}
+
+jobs:
+  build:
+    uses: ./.github/workflows/windows.yml
+    with:
+      release_tag: ${{ github.event.release.tag_name }}
+
+  sign:
+    needs: build
+    runs-on: windows-2025
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: windows-*
+          merge-multiple: true
+          path: artifacts
+      - name: Sign and verify package
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          MSIX_PFX_BASE64: ${{ secrets.MSIX_PFX_BASE64 }}
+          MSIX_PFX_PASSWORD: ${{ secrets.MSIX_PFX_PASSWORD }}
+        run: ./scripts/Sign.ps1 -Tag $env:RELEASE_TAG
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed-release
+          path: |
+            artifacts/*.msix
+            artifacts/*.cer
+            artifacts/*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  attach:
+    needs: sign
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-release
+          path: artifacts
+      - name: Attach files to the GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = ./scripts/Get-MsixVersion.ps1 -Tag $env:RELEASE_TAG
+          $files = @('artifacts/ScreenQuestions.cer', 'packaging/Install.md')
+          foreach ($architecture in 'x64', 'arm64') {
+            $package = "artifacts/ScreenQuestions-$version-$architecture"
+            $files += "$package.msix", "$package.zip"
+          }
+          Get-Item -LiteralPath $files -ErrorAction Stop | Out-Null
+          gh release upload $env:RELEASE_TAG @files --repo $env:GITHUB_REPOSITORY --clobber
