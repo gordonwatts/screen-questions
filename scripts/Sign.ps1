@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][string]$Tag, [string]$Output = 'artifacts')
 $ErrorActionPreference = 'Stop'
 $expectedVersion = $Tag.Substring(1) + '.0'
+$instructions = Join-Path $PSScriptRoot '../packaging/Install.md'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $pfx = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString() + '.pfx')
 try {
@@ -10,7 +11,7 @@ try {
         Where-Object HasPrivateKey | Select-Object -First 1
     $tool = Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" |
         Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
-    $public = Export-Certificate -Cert $cert -FilePath "$Output/ScreenQuestions.cer"
+    $public = Export-Certificate -Cert $cert -FilePath "$Output/ScreenQuestions.cer" -Type CERT
     # This ephemeral runner trusts the test signer for the verification step.
     Import-Certificate -FilePath $public.FullName -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
     foreach ($architecture in 'x64','arm64') {
@@ -28,5 +29,6 @@ try {
         if ($LASTEXITCODE) { throw 'Signing failed' }
         & $tool.FullName verify /pa $package.FullName
         if ($LASTEXITCODE) { throw 'Signature verification failed' }
+        Compress-Archive -LiteralPath @($package.FullName, $public.FullName, $instructions) -DestinationPath "$Output/$($package.BaseName).zip" -Force
     }
 } finally { if (Test-Path $pfx) { Remove-Item -LiteralPath $pfx -Force } }
