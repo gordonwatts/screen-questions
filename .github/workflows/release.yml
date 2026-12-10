@@ -27,6 +27,7 @@ jobs:
           merge-multiple: true
           path: artifacts
       - name: Sign and verify package
+        timeout-minutes: 5
         shell: pwsh
         env:
           MSIX_PFX_BASE64: ${{ secrets.MSIX_PFX_BASE64 }}
